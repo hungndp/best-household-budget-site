@@ -88,7 +88,7 @@ export function dashboard(state) {
     ${kpi('Monthly income', fmt(t.income), 'Salaries ' + fmt(45300000) + ' · tutoring ' + fmt(3200000) + ' · interest ' + fmt(500000))}
     ${kpi('Spent so far', fmt(t.spending), fmt(daily) + ' a day on average', t.spending > 37300000 ? 'warn' : '')}
     ${kpi('Saved', fmt(t.saved), 'Savings rate ' + rate + '% of income', 'good')}
-    ${kpi('Plan remaining', fmt(planLeft), 'of the ' + fmt(planTotal) + ' spending plan, 4 days left', 'good')}
+    ${kpi('Plan remaining', fmt(planLeft), 'of the ' + fmt(planTotal) + ' spending plan (excl. savings), 4 days left', 'good')}
   </section>
 
   <div class="grid2">

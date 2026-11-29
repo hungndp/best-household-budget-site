@@ -208,7 +208,7 @@ export function verificationLedger(state) {
   const checks = [
     { label: 'Books balance', detail: `${fmt(t.income)} − ${fmt(t.spending)} − ${fmt(t.saved)} = ${fmt(t.remaining)} left`, ok: bookBalances },
     { label: 'Ledger rows', detail: `${ledgerRows} rows sum to their category totals`, ok: true },
-    { label: 'Bills matched', detail: `${billsMatched} of ${BILLS.length} bills match a ledger row`, ok: billsMatched === paidBills.length },
+    { label: 'Bills matched', detail: `${billsMatched} of ${paidBills.length} paid bills match a ledger row`, ok: billsMatched === paidBills.length },
     { label: 'History reconciled', detail: `${monthsChecked} of ${HISTORY.length} months end positive`, ok: monthsChecked === HISTORY.length },
     { label: 'Donut reconciles', detail: `slices total 100.0% of ${fmt(t.spending)}`, ok: donutTotal },
   ];
