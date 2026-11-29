@@ -73,6 +73,24 @@ h2.sub { margin-top: 18px; }
 .hero-note { background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25); border-radius: 10px; padding: 14px 16px; min-width: 220px; font-size: 14px; }
 .hero-note strong { display: block; font-size: 24px; }
 
+/* Hero actions: the three primary controls, visible on the first screen. */
+.hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+.hero-btn {
+  cursor: pointer; font: inherit; font-size: 14px; font-weight: 700;
+  color: #fff; background: rgba(255,255,255,.16);
+  border: 1px solid rgba(255,255,255,.45); border-radius: 8px; padding: 9px 16px;
+}
+.hero-btn:hover { background: rgba(255,255,255,.28); }
+
+/* Verification strip: the reconciliation proof, right under the hero. */
+.verify {
+  background: var(--green-soft); border: 1px solid #a7f3d0;
+  border-radius: var(--radius); padding: 14px 18px; margin-bottom: 18px; font-size: 14px;
+}
+.verify-head { margin: 0 0 4px; color: #065f46; font-size: 15px; }
+.verify-line { margin: 0; color: #065f46; }
+.check-mark { font-weight: 800; }
+
 /* KPI cards */
 .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
 .kpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }

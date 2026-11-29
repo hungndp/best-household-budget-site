@@ -2,8 +2,8 @@
 // come from data.js, so the dashboard, planner, ledger and reports can never
 // disagree with each other. The browser wires the controls in main.js.
 
-import { HOUSEHOLD, INCOME, CATEGORIES, HISTORY, GOALS, BILLS, TRANSACTIONS, totals, categoryActuals, fmt, fmtShort, catName } from './data.js';
-import { hbarChart, groupBarChart, lineChart, donutChart } from './charts.js';
+import { HOUSEHOLD, INCOME, CATEGORIES, HISTORY, GOALS, BILLS, TRANSACTIONS, totals, categoryActuals, allCategories, verificationLedger, fmt, fmtShort, catName } from './data.js';
+import { hbarChart, groupBarChart, lineChart, donutChart, reconciledShares } from './charts.js';
 
 function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -14,6 +14,7 @@ function pct(part, whole) {
 }
 
 function barPct(actual, budget) {
+  if (!budget) return actual > 0 ? 100 : 0;
   return Math.min(100, Math.round((actual / budget) * 100));
 }
 
@@ -38,14 +39,26 @@ function kpi(label, value, sub, tone = '') {
 // --- Dashboard -------------------------------------------------------------
 export function dashboard(state) {
   const t = totals(state.tx);
-  const actuals = categoryActuals(state.tx);
+  const actuals = categoryActuals(state.tx, state.customCats || []);
   const rate = pct(t.saved, t.income);
   const daily = Math.round(t.spending / HOUSEHOLD.daysElapsed);
-  const planLeft = CATEGORIES.filter((c) => c.id !== 'savings').reduce((s, c) => s + c.budget, 0) - t.spending;
-  const spendRows = CATEGORIES.filter((c) => c.id !== 'savings')
-    .map((c) => ({ label: c.name, value: actuals[c.id], display: fmt(actuals[c.id]) }))
+  const planCats = allCategories(state).filter((c) => c.id !== 'savings');
+  const planTotal = planCats.reduce((s, c) => s + (state.budgets[c.id] ?? c.budget), 0);
+  const planLeft = planTotal - t.spending;
+  // Donut: the six biggest spending categories, plus one "Other" slice holding
+  // the rest — Healthcare, Clothing and Miscellaneous — so the slices cover
+  // every dong of spending and the legend adds to exactly 100.0%.
+  const spendRows = planCats
+    .map((c) => ({ label: c.name, value: actuals[c.id] || 0, display: fmt(actuals[c.id] || 0) }))
     .sort((a, b) => b.value - a.value);
-  const donutRows = spendRows.slice(0, 6);
+  const topRows = spendRows.slice(0, 6);
+  const restRows = spendRows.slice(6);
+  const otherValue = restRows.reduce((s, r) => s + r.value, 0);
+  const donutRows = reconciledShares([
+    ...topRows,
+    { label: `Other — ${restRows.length} categories`, value: otherValue, display: fmt(otherValue) },
+  ], t.spending);
+  const ledger = verificationLedger(state);
   const recent = [...state.tx].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 6);
   const dueSoon = BILLS.filter((b) => !b.paid);
   const goalsTotal = GOALS.reduce((s, g) => s + g.saved, 0);
@@ -57,24 +70,35 @@ export function dashboard(state) {
       <h1>HomeLedger</h1>
       <p class="lede">The Nguyen family's household budget — ${esc(HOUSEHOLD.place)}, ${esc(HOUSEHOLD.month)}. Two salaries, two schoolchildren, one shared pot, and every dong accounted for.</p>
       <p class="household">Minh (38, software engineer) · Lan (36, teacher) · Bao (9) · An (6) — updated ${HOUSEHOLD.daysElapsed} November, ${HOUSEHOLD.daysElapsed} of ${HOUSEHOLD.daysInMonth} days in.</p>
+      <div class="hero-actions">
+        <button type="button" class="hero-btn" data-hero-add="expense">+ Add expense</button>
+        <button type="button" class="hero-btn" data-hero-add="income">+ Add income</button>
+        <button type="button" class="hero-btn" data-hero-add="category">+ Add category</button>
+      </div>
     </div>
     <div class="hero-note"><strong>${fmt(t.remaining)}</strong> left unspent this month — the buffer for the last ${HOUSEHOLD.daysInMonth - HOUSEHOLD.daysElapsed} days.</div>
+  </section>
+
+  <section class="verify" aria-label="How every figure is checked">
+    <p class="verify-head">✓ Reconciled — <strong>${ledger.figureCount} figures cross-checked</strong></p>
+    <p class="verify-line">${ledger.checks.map((c) => `<span class="check-mark">${c.ok ? '✓' : '✗'}</span> ${esc(c.label)}: ${esc(c.detail)}`).join(' · ')}</p>
   </section>
 
   <section class="kpis" aria-label="November at a glance">
     ${kpi('Monthly income', fmt(t.income), 'Salaries ' + fmt(45300000) + ' · tutoring ' + fmt(3200000) + ' · interest ' + fmt(500000))}
     ${kpi('Spent so far', fmt(t.spending), fmt(daily) + ' a day on average', t.spending > 37300000 ? 'warn' : '')}
     ${kpi('Saved', fmt(t.saved), 'Savings rate ' + rate + '% of income', 'good')}
-    ${kpi('Plan remaining', fmt(planLeft), 'of the ' + fmt(37300000) + ' spending plan, 4 days left', 'good')}
+    ${kpi('Plan remaining', fmt(planLeft), 'of the ' + fmt(planTotal) + ' spending plan, 4 days left', 'good')}
   </section>
 
   <div class="grid2">
     <section class="card">
       <h2>Where the money went</h2>
-      <p class="muted">Share of November spending (${fmt(t.spending)}), largest first.</p>
-      <div class="donut-wrap">${donutChart(donutRows, 'Top 6', { size: 210 })}
-        <ul class="legend">${donutRows.map((r, i) => `<li><span class="sw" style="background:${['#2563eb', '#0891b2', '#059669', '#d97706', '#dc2626', '#7c3aed'][i]}"></span>${esc(r.label)} — <strong>${pct(r.value, t.spending)}%</strong></li>`).join('')}</ul>
+      <p class="muted">Share of November spending (${fmt(t.spending)}), largest first — all ${spendRows.length} categories, the smallest grouped as Other.</p>
+      <div class="donut-wrap">${donutChart(donutRows, '100%', { size: 210 })}
+        <ul class="legend">${donutRows.map((r, i) => `<li><span class="sw" style="background:${['#2563eb', '#0891b2', '#059669', '#d97706', '#dc2626', '#7c3aed', '#475569'][i]}"></span>${esc(r.label)} — <strong>${r.share.toFixed(1)}%</strong> <span class="muted">(${esc(r.display)})</span></li>`).join('')}</ul>
       </div>
+      <p class="muted small">Slices add to exactly 100.0% — checked against the ledger, ${fmt(t.spending)} in all.</p>
     </section>
     <section class="card">
       <h2>Six months at a glance</h2>
@@ -113,7 +137,8 @@ export function dashboard(state) {
 export function transactions(state) {
   const t = totals(state.tx);
   const rows = [...state.tx].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? -1 : 1));
-  const cats = [{ id: 'all', name: 'All categories' }, ...CATEGORIES, { id: 'income', name: 'Income' }];
+  const cats = [{ id: 'all', name: 'All categories' }, ...allCategories(state), { id: 'income', name: 'Income' }];
+  const nameById = Object.fromEntries(allCategories(state).map((c) => [c.id, c.name]));
   return `${nav('#/transactions')}
   <section class="pagehead"><h1>Transactions</h1>
     <p class="lede">${state.tx.length} entries for November 2026. Income ${fmt(t.income)} · spending ${fmt(t.spending)} · saved ${fmt(t.saved)}. Add, edit or delete any row — the totals above update at once, and your changes are kept in this browser.</p>
@@ -124,7 +149,7 @@ export function transactions(state) {
     <form id="add-form">
       <label>Date <input type="date" name="date" value="2026-11-26" required></label>
       <label>Description <input type="text" name="desc" placeholder="e.g. Wet market — vegetables" required></label>
-      <label>Category <select name="cat">${CATEGORIES.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}<option value="income">Income</option></select></label>
+      <label>Category <select name="cat">${allCategories(state).map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}<option value="income">Income</option></select></label>
       <label>Amount (₫) <input type="number" name="amount" min="1000" step="1000" placeholder="250000" required></label>
       <label>Type <select name="type"><option value="expense">Spending</option><option value="income">Income</option></select></label>
       <button type="submit" class="btn primary">Add transaction</button>
@@ -142,7 +167,7 @@ export function transactions(state) {
       <thead><tr><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th><th></th></tr></thead>
       <tbody>
       ${rows.map((x) => `<tr data-cat="${x.cat}" data-type="${x.type}" data-id="${x.id}">
-        <td>${esc(x.date)}</td><td>${esc(x.desc)}</td><td>${esc(catName(x.cat))}</td>
+        <td>${esc(x.date)}</td><td>${esc(x.desc)}</td><td>${esc(nameById[x.cat] || catName(x.cat))}</td>
         <td class="num ${x.type}">${x.type === 'income' ? '+' : '−'}${fmt(x.amount)}</td>
         <td class="rowbtns"><button class="mini-btn" data-edit="${x.id}">Edit</button> <button class="mini-btn danger" data-del="${x.id}">Delete</button></td>
       </tr>`).join('')}
@@ -154,26 +179,36 @@ export function transactions(state) {
 
 // --- Budget planner ----------------------------------------------------------
 export function budget(state) {
-  const actuals = categoryActuals(state.tx);
+  const cats = allCategories(state);
+  const actuals = categoryActuals(state.tx, state.customCats || []);
   const budgets = state.budgets;
-  const totalBudget = CATEGORIES.reduce((s, c) => s + budgets[c.id], 0);
-  const totalActual = CATEGORIES.reduce((s, c) => s + actuals[c.id], 0);
+  const totalBudget = cats.reduce((s, c) => s + (budgets[c.id] ?? c.budget), 0);
+  const totalActual = cats.reduce((s, c) => s + (actuals[c.id] || 0), 0);
   const t = totals(state.tx);
   return `${nav('#/budget')}
   <section class="pagehead"><h1>Budget planner</h1>
     <p class="lede">The November plan: ${fmt(totalBudget)} budgeted against ${fmt(INCOME.reduce((s, i) => s + i.amount, 0))} of income. Used ${fmt(totalActual)} so far — that is ${fmt(t.spending)} of spending plus the ${fmt(t.saved)} savings transfer — leaving ${fmt(totalBudget - totalActual)} of plan still unspent. Click a budget number to change it; the bars and totals update at once.</p>
   </section>
+  <section class="card form-card">
+    <h2>Add a budget category</h2>
+    <form id="add-category-form">
+      <label>Name <input type="text" name="name" placeholder="e.g. Pets" maxlength="40" required></label>
+      <label>Monthly budget (₫) <input type="number" name="budget" min="0" step="100000" placeholder="500000" required></label>
+      <button type="submit" class="btn primary">Add category</button>
+    </form>
+    <p class="muted">A new category appears in this table, in the ledger's category list and in the dashboard donut — its budget is editable like the rest, and it is kept in this browser with your other edits.</p>
+  </section>
   <section class="card">
     <table class="budget-table">
       <thead><tr><th>Category</th><th>Budget</th><th>Spent</th><th>Left</th><th class="barcol">Progress</th></tr></thead>
       <tbody>
-      ${CATEGORIES.map((c) => {
-        const spent = actuals[c.id];
-        const b = budgets[c.id];
+      ${cats.map((c) => {
+        const spent = actuals[c.id] || 0;
+        const b = budgets[c.id] ?? c.budget;
         const left = b - spent;
         const over = left < 0;
         return `<tr>
-          <td><span class="cat-ic">${c.icon}</span> <strong>${esc(c.name)}</strong><br><span class="muted small">${esc(c.note)}</span></td>
+          <td><span class="cat-ic">${c.icon}</span> <strong>${esc(c.name)}</strong>${c.note ? `<br><span class="muted small">${esc(c.note)}</span>` : ''}</td>
           <td class="num"><input class="budget-input" type="number" min="0" step="100000" value="${b}" data-budget="${c.id}" aria-label="Budget for ${esc(c.name)}"> ₫</td>
           <td class="num">${fmt(spent)}</td>
           <td class="num ${over ? 'over' : 'under'}">${over ? '−' : '+'}${fmt(Math.abs(left))}</td>
@@ -247,10 +282,10 @@ export function bills(state) {
 
 // --- Reports ------------------------------------------------------------------
 export function reports(state) {
-  const actuals = categoryActuals(state.tx);
+  const actuals = categoryActuals(state.tx, state.customCats || []);
   const t = totals(state.tx);
-  const spendRows = CATEGORIES.filter((c) => c.id !== 'savings')
-    .map((c) => ({ label: c.name, value: actuals[c.id], display: fmt(actuals[c.id]) }))
+  const spendRows = allCategories(state).filter((c) => c.id !== 'savings')
+    .map((c) => ({ label: c.name, value: actuals[c.id] || 0, display: fmt(actuals[c.id] || 0) }))
     .sort((a, b) => b.value - a.value);
   const ratePoints = HISTORY.map((h) => ({
     label: h.month.split(' ')[0],

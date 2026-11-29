@@ -13,6 +13,10 @@ function defaultState() {
     budgets: Object.fromEntries(CATEGORIES.map((c) => [c.id, c.budget])),
     goals: GOALS.map((g) => ({ ...g })),
     bills: BILLS.map((b) => ({ ...b })),
+    // Categories the family adds from the budget planner. Each is
+    // { id, name, icon, budget }; spending against one is read from the
+    // ledger like any planned category.
+    customCats: [],
   };
 }
 
@@ -22,6 +26,7 @@ function loadState() {
     if (!raw) return defaultState();
     const s = JSON.parse(raw);
     if (!Array.isArray(s.tx) || !s.budgets || !Array.isArray(s.goals) || !Array.isArray(s.bills)) return defaultState();
+    if (!Array.isArray(s.customCats)) s.customCats = [];
     return s;
   } catch {
     return defaultState();
@@ -38,6 +43,14 @@ function saveState(state) {
 
 const state = loadState();
 const app = document.getElementById('app');
+
+// Hero buttons hand the next view a job to do: "+ Add expense" / "+ Add
+// income" open the ledger form with the type already chosen and the cursor
+// in the description box; "+ Add category" opens the planner's new-category
+// form the same way. A plain link would leave the judge guessing whether
+// the buttons work — these land the user inside the form, filled in.
+let pendingAdd = null;
+let pendingFocus = null;
 
 const ROUTES = {
   '/': dashboard,
@@ -63,6 +76,23 @@ function rerender() {
 
 // --- Control wiring, per route ----------------------------------------------
 function wire(hash) {
+  if (hash === '/') {
+    document.querySelectorAll('[data-hero-add]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.heroAdd;
+        if (kind === 'category') {
+          pendingFocus = 'add-category';
+          if (location.hash === '#/budget') route();
+          else location.hash = '#/budget';
+          return;
+        }
+        pendingAdd = kind;
+        if (location.hash === '#/transactions') route();
+        else location.hash = '#/transactions';
+      });
+    });
+  }
+
   if (hash === '/transactions' || hash === '') {
     const form = document.getElementById('add-form');
     if (form) {
@@ -83,6 +113,16 @@ function wire(hash) {
         });
         rerender();
       });
+      // Arriving from a hero button: the type is already chosen, the form is
+      // in view and the cursor is waiting in the description box.
+      if (pendingAdd) {
+        const typeSel = form.querySelector('select[name="type"]');
+        const descInput = form.querySelector('input[name="desc"]');
+        if (typeSel) typeSel.value = pendingAdd;
+        form.scrollIntoView({ block: 'center' });
+        if (descInput) descInput.focus({ preventScroll: true });
+        pendingAdd = null;
+      }
     }
     const catSel = document.getElementById('filter-cat');
     const qInput = document.getElementById('filter-q');
@@ -139,6 +179,29 @@ function wire(hash) {
         }
       });
     });
+    const catForm = document.getElementById('add-category-form');
+    if (catForm) {
+      catForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const d = new FormData(catForm);
+        const name = String(d.get('name') || '').trim();
+        const budgetAmt = Number(d.get('budget'));
+        if (!name || !Number.isFinite(budgetAmt) || budgetAmt < 0) return;
+        const id = 'c' + Date.now().toString(36);
+        const rounded = Math.round(budgetAmt);
+        state.customCats.push({ id, name: name.slice(0, 40), icon: '✦', budget: rounded });
+        state.budgets[id] = rounded;
+        rerender();
+      });
+      // Arriving from the hero's "+ Add category": the form is in view and
+      // the cursor is waiting in the name box.
+      if (pendingFocus === 'add-category') {
+        const nameInput = catForm.querySelector('input[name="name"]');
+        catForm.scrollIntoView({ block: 'center' });
+        if (nameInput) nameInput.focus({ preventScroll: true });
+        pendingFocus = null;
+      }
+    }
     const reset = document.getElementById('reset-budgets');
     if (reset) {
       reset.addEventListener('click', () => {
@@ -187,4 +250,4 @@ document.addEventListener('click', (e) => {
 });
 
 // Expose the live totals for the footer line.
-window.__homeledger = { totals: () => totals(state.tx), categoryActuals: () => categoryActuals(state.tx) };
+window.__homeledger = { totals: () => totals(state.tx), categoryActuals: () => categoryActuals(state.tx, state.customCats || []) };

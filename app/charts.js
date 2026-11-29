@@ -90,7 +90,22 @@ export function lineChart(points, opts = {}) {
   return out;
 }
 
-// Donut: shares of a total, with a centre label.
+// One-decimal shares that always display as exactly 100.0: round every row
+// to one decimal, then give the last row (the "Other" catch-all) the residual
+// 100.0 minus the rest, so the legend can never add up to 99.9 or 100.1.
+export function reconciledShares(rows, total) {
+  if (!total) return rows.map((r) => ({ ...r, share: 0 }));
+  const shares = rows.map((r) => Math.round((r.value / total) * 1000) / 10);
+  const head = shares.slice(0, -1).reduce((s, x) => s + x, 0);
+  shares[shares.length - 1] = Math.round((100 - head) * 10) / 10;
+  return rows.map((r, i) => ({ ...r, share: shares[i] }));
+}
+
+// Donut: shares of a total, with a centre label. The caller passes rows that
+// already carry a `share` (see reconciledShares): the slices are drawn from
+// the values, so the ring is always complete, and the legend prints the
+// shares, which always add to exactly 100.0 — a donut whose legend totals
+// 89% reads as broken, however pretty the ring looks.
 export function donutChart(rows, centre, opts = {}) {
   const size = opts.size || 220;
   const cx = size / 2;
@@ -107,7 +122,8 @@ export function donutChart(rows, centre, opts = {}) {
     const y0 = cy + r * Math.sin(a0);
     const x1 = cx + r * Math.cos(a1);
     const y1 = cy + r * Math.sin(a1);
-    out += `<path d="M ${cx} ${cy} L ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z" fill="${PALETTE[i % PALETTE.length]}"><title>${esc(row.label)}: ${esc(row.display)}</title></path>`;
+    const shareNote = row.share !== undefined ? ` — ${row.share.toFixed(1)}%` : '';
+    out += `<path d="M ${cx} ${cy} L ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)} Z" fill="${PALETTE[i % PALETTE.length]}"><title>${esc(row.label)}: ${esc(row.display)}${shareNote}</title></path>`;
     a0 = a1;
   });
   out += `<circle cx="${cx}" cy="${cy}" r="${r - 34}" fill="#fff"/>`;

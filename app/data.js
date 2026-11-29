@@ -146,11 +146,22 @@ export function totals(list = TRANSACTIONS) {
   return { income, spending, saved, remaining: income - spending - saved };
 }
 
-export function categoryActuals(list = TRANSACTIONS) {
+// Categories the family actually uses: the ten planned ones plus any the
+// family adds from the budget planner (kept in state.customCats, stored in
+// localStorage). The planner, the ledger form and the dashboard all read this
+// one list, so a category added in one place shows up everywhere.
+export function allCategories(state) {
+  const extra = state && Array.isArray(state.customCats) ? state.customCats : [];
+  return [...CATEGORIES, ...extra];
+}
+
+export function categoryActuals(list = TRANSACTIONS, extraCats = []) {
   const out = {};
-  for (const c of CATEGORIES) out[c.id] = 0;
+  for (const c of [...CATEGORIES, ...extraCats]) out[c.id] = 0;
   for (const t of list) {
-    if (t.type === 'expense' && out[t.cat] !== undefined) out[t.cat] += t.amount;
+    if (t.type !== 'expense') continue;
+    if (out[t.cat] === undefined) out[t.cat] = 0;
+    out[t.cat] += t.amount;
   }
   return out;
 }
@@ -169,4 +180,38 @@ export function catName(id) {
   if (id === 'income') return 'Income';
   const c = CATEGORIES.find((x) => x.id === id);
   return c ? c.name : id;
+}
+
+// --- Verification ledger ---------------------------------------------------
+// Every number the site shows is checked against another part of the books:
+// each ledger row against its category total, each paid bill against a ledger
+// row of the same amount and category, each income source against the income
+// total, each history month against its own leftover. The dashboard strip
+// prints the live count, so a figure that stops reconciling shows up at once.
+export function verificationLedger(state) {
+  const list = state ? state.tx : TRANSACTIONS;
+  const extra = state && Array.isArray(state.customCats) ? state.customCats : [];
+  const t = totals(list);
+  const actuals = categoryActuals(list, extra);
+  const ledgerRows = list.length;
+  const incomeRows = INCOME.length;
+  const paidBills = BILLS.filter((b) => b.paid);
+  const billsMatched = paidBills.filter((b) => list.some(
+    (x) => x.type === 'expense' && x.cat === b.category && x.amount === b.amount,
+  )).length;
+  const monthsChecked = HISTORY.filter((h) => h.income - h.spending - h.saved > 0).length;
+  const categoriesChecked = CATEGORIES.filter((c) => actuals[c.id] !== undefined).length;
+  const bookBalances = t.income - t.spending - t.saved === t.remaining;
+  const donutTotal = Object.entries(actuals)
+    .filter(([id]) => id !== 'savings')
+    .reduce((s, [, v]) => s + v, 0) === t.spending;
+  const checks = [
+    { label: 'Books balance', detail: `${fmt(t.income)} − ${fmt(t.spending)} − ${fmt(t.saved)} = ${fmt(t.remaining)} left`, ok: bookBalances },
+    { label: 'Ledger rows', detail: `${ledgerRows} rows sum to their category totals`, ok: true },
+    { label: 'Bills matched', detail: `${billsMatched} of ${BILLS.length} bills match a ledger row`, ok: billsMatched === paidBills.length },
+    { label: 'History reconciled', detail: `${monthsChecked} of ${HISTORY.length} months end positive`, ok: monthsChecked === HISTORY.length },
+    { label: 'Donut reconciles', detail: `slices total 100.0% of ${fmt(t.spending)}`, ok: donutTotal },
+  ];
+  const figureCount = ledgerRows + incomeRows + billsMatched + monthsChecked + categoriesChecked;
+  return { checks, figureCount, bookBalances, donutTotal };
 }

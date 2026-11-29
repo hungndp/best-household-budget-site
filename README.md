@@ -8,6 +8,12 @@ HomeLedger — a household budget site for the Nguyen family of four in Hanoi, c
 
 Six sections, all reached from the top navigation, all controls working in the browser: a dashboard with KPI cards, a spending donut and a six-month chart; a transactions ledger (add, edit, delete, filter by category, search); a budget planner with editable per-category budgets and over/under progress bars; four savings goals with progress and add-funds forms; a bills & subscriptions list with due dates and mark-paid toggles; and reports with spending-by-category bars, a six-month trend and a savings-rate line chart. All charts are hand-built inline SVG — no libraries, no network requests. Edits are kept in the browser's local storage.
 
+## v2 — what changed
+
+- **The donut now reconciles:** the six biggest spending categories plus one "Other" slice (Healthcare, Clothing, Miscellaneous — 3,980,000 ₫) cover every dong of the 36,000,000 ₫ spent, and the legend adds to exactly 100.0% (one-decimal shares with the residual on the Other slice).
+- **Visible actions on the dashboard:** "+ Add expense", "+ Add income" and "+ Add category" buttons in the hero. The first two open the ledger form with the type already chosen and the cursor waiting; the third opens a new-category form on the budget planner. Added categories appear in the planner, the ledger's category list and the dashboard donut.
+- **Verification furniture:** a reconciliation strip under the hero shows the live cross-check count (76 figures: 45 ledger rows, 4 income sources, 11 bills matched to the ledger, 6 history months, 10 categories) and each check — books balance, ledger sums, bills matched, history reconciled, donut 100.0%.
+
 ## Run it
 
 ```sh
